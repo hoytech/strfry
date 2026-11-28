@@ -322,6 +322,7 @@ void RelayServer::ingesterProcessAuth(RelayServerCtx &rsctx, uint64_t connId, co
     as.markAuthed(packed.pubkey());
     tpReqWorker.dispatch(connId, MsgReqWorker{MsgReqWorker::SetAuth{connId, packed.pubkey()}});
     tpReqMonitor.dispatch(connId, MsgReqMonitor{MsgReqMonitor::SetAuth{connId, packed.pubkey()}});
+    tpNegentropy.dispatch(connId, MsgNegentropy{MsgNegentropy::SetAuth{connId, packed.pubkey()}});
     PrometheusMetrics::getInstance().authSuccessTotal.inc();
     PrometheusMetrics::getInstance().authenticatedConnections.inc();
 
