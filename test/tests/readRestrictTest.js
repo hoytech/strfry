@@ -11,6 +11,10 @@ import {
 } from "../utils/relay.js";
 import ids from "../utils/dummyIds.json" with { type: "json" };
 import { signEvent } from "../utils/events.js";
+import {
+  emptySetNegentropyMessage,
+  idsInNegentropyMessage,
+} from "../utils/negentropy.js";
 
 const workDir = path.join(os.tmpdir(), "strfry-tests");
 const relayDbDir = path.join(workDir, "relay-db");
@@ -251,6 +255,44 @@ async function testRestrictedFilterReturnsAllIfAuthenticatedAndInvolvementNotReq
   );
 }
 
+async function testNegentropyReturnsRestrictedKindsAfterAuth({ client }) {
+  const filter = { kinds: [1, 4] };
+
+  client.send(["REQ", "neg-expected", filter]);
+  const reqMsgs = await client.collectUntil(
+    (m) => m[0] === "EOSE" && m[1] === "neg-expected",
+    4_000,
+  );
+  const expectedIds = reqMsgs
+    .filter((m) => m[0] === "EVENT" && m[1] === "neg-expected")
+    .map((m) => m[2].id)
+    .sort();
+  client.send(["CLOSE", "neg-expected"]);
+
+  expect(
+    expectedIds.length > 2,
+    "authenticated REQ should return restricted events as well",
+  );
+
+  client.send(["NEG-OPEN", "neg-auth", filter, emptySetNegentropyMessage()]);
+  const negMsg = await client.waitFor(
+    (m) => m[1] === "neg-auth" && (m[0] === "NEG-MSG" || m[0] === "NEG-ERR"),
+    4_000,
+  );
+  expect(
+    negMsg[0] === "NEG-MSG",
+    `negentropy after AUTH should succeed, got ${JSON.stringify(negMsg)}`,
+  );
+  client.send(["NEG-CLOSE", "neg-auth"]);
+
+  const negIds = idsInNegentropyMessage(negMsg[2]).sort();
+  expect(
+    JSON.stringify(negIds) === JSON.stringify(expectedIds),
+    `negentropy after AUTH should list the ids that REQ returns, restricted kinds included (${negIds.length} of ${expectedIds.length})`,
+  );
+  pass("testNegentropyReturnsRestrictedKindsAfterAuth");
+}
+
 async function testRestrictedFilterCountAuthenticatedNotScoped({
   wsUrl,
   client,
@@ -341,6 +383,7 @@ async function main() {
       await testRestrictedFilterReturnsAllIfAuthenticatedAndInvolvementNotRequired(
         { wsUrl, client },
       );
+      await testNegentropyReturnsRestrictedKindsAfterAuth({ client });
       await testRestrictedFilterCountAuthenticatedNotScoped({ wsUrl, client });
       writeConfig(config(relayDbDir, relayPort, true), relayCfgPath);
       console.log("Writing new config, wait...");
