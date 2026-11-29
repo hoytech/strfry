@@ -398,7 +398,11 @@ async function testStreamIgnoresAuth({ wsUrl }) {
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
       if (child.exitCode !== null) throw new Error(`stream exited: ${output}`);
-      const event = addEvent(relayCfgPath, { kind: 1, content: `stream-probe-${Date.now()}` });
+      const event = addEvent(relayCfgPath, {
+        kind: 1,
+        content: `stream-probe-${Date.now()}`,
+        created_at: Math.floor(Date.now() / 1000),
+      });
       await delay(250);
       const scan = runStrfry(["--config", streamCfgPath, "scan", '{"kinds":[1]}']);
       expect(scan.status === 0, `stream scan failed: ${scan.stderr}`);
