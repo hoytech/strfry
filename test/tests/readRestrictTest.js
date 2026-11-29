@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
+import { finalizeEvent } from "@nostr/tools";
 import { openWsClient } from "../utils/websocketClient.js";
 import {
   writeConfig,
@@ -12,7 +13,7 @@ import {
   config,
 } from "../utils/relay.js";
 import ids from "../utils/dummyIds.json" with { type: "json" };
-import { signEvent } from "../utils/events.js";
+import { hexToBytes, signEvent } from "../utils/events.js";
 
 const workDir = path.join(os.tmpdir(), "strfry-tests");
 const relayDbDir = path.join(workDir, "relay-db");
@@ -398,16 +399,22 @@ async function testStreamIgnoresAuth({ wsUrl }) {
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
       if (child.exitCode !== null) throw new Error(`stream exited: ${output}`);
-      const event = addEvent(relayCfgPath, {
+      const event = finalizeEvent({
         kind: 1,
         content: `stream-probe-${Date.now()}`,
         created_at: Math.floor(Date.now() / 1000),
+        tags: [],
+      }, hexToBytes(ids[0].sec));
+      const imported = runStrfry(["--config", relayCfgPath, "import"], {
+        input: JSON.stringify(event) + "\n",
+        stdio: ["pipe", "ignore", "pipe"],
       });
+      expect(imported.status === 0, `stream probe import failed: ${imported.stderr}`);
       await delay(250);
       const scan = runStrfry(["--config", streamCfgPath, "scan", '{"kinds":[1]}']);
       expect(scan.status === 0, `stream scan failed: ${scan.stderr}`);
-      const ids = scan.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line).id);
-      if (ids.includes(event.id)) {
+      const eventIds = scan.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line).id);
+      if (eventIds.includes(event.id)) {
         expect(!output.includes("unexpected first element"), "stream must accept AUTH frames");
         return;
       }
