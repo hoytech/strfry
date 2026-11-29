@@ -286,6 +286,7 @@ void RelayServer::runWebsocket(ThreadPool<MsgWebsocket>::Thread &thr) {
                 LW << "Failed to enable TCP keepalive: " << strerror(errno);
             }
         }
+        tpIngester.dispatch(connId, MsgIngester{MsgIngester::OpenConn{connId}});
     });
 
     hubGroup->onDisconnection([&](uWS::WebSocket<uWS::SERVER> *ws, int code, char *message, size_t length) {

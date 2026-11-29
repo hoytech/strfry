@@ -1,10 +1,13 @@
 #include "RelayServer.h"
 #include "jsonParseUtils.h"
 #include "ReadRestrictor.h"
+#include <optional>
 
 
 void RelayServer::runIngester(ThreadPool<MsgIngester>::Thread &thr) {
     RelayServerCtx rsctx;
+    std::optional<uint64_t> announcementConfigVersion;
+    bool announceAuth = false;
 
     while(1) {
         auto newMsgs = thr.inbox.pop_all();
@@ -14,7 +17,24 @@ void RelayServer::runIngester(ThreadPool<MsgIngester>::Thread &thr) {
         std::vector<MsgWriter> writerMsgs;
 
         for (auto &newMsg : newMsgs) {
-            if (auto msg = std::get_if<MsgIngester::ClientMessage>(&newMsg.msg)) {
+            if (auto msg = std::get_if<MsgIngester::OpenConn>(&newMsg.msg)) {
+                if (!announcementConfigVersion || *announcementConfigVersion != cfg().version()) {
+                    announcementConfigVersion = cfg().version();
+                    announceAuth = false;
+                    try {
+                        flat_hash_set<uint64_t> kinds;
+                        parseCommaSeparatedKinds(cfg().relay__auth__restrictedReadKinds, kinds);
+                        announceAuth = cfg().relay__auth__enabled && !cfg().relay__auth__serviceUrl.empty() && !kinds.empty();
+                    } catch (const std::exception &e) {
+                        LW << "Unable to parse restricted read kinds for AUTH announcement: " << e.what();
+                    }
+                }
+                if (announceAuth && rsctx.connIdToAuthSession.find(msg->connId) == rsctx.connIdToAuthSession.end()) {
+                    auto challenge = rsctx.challengeGenerator.get();
+                    auto [it, inserted] = rsctx.connIdToAuthSession.emplace(msg->connId, challenge);
+                    if (inserted) sendAuthChallenge(msg->connId, it->second.challengeSv());
+                }
+            } else if (auto msg = std::get_if<MsgIngester::ClientMessage>(&newMsg.msg)) {
                 try {
                     if (msg->payload.starts_with('[')) {
                         auto payload = tao::json::from_string(msg->payload);
@@ -93,8 +113,11 @@ void RelayServer::runIngester(ThreadPool<MsgIngester>::Thread &thr) {
             } else if (auto msg = std::get_if<MsgIngester::CloseConn>(&newMsg.msg)) {
                 auto connId = msg->connId;
 
-                PrometheusMetrics::getInstance().authenticatedConnections.dec();
-                rsctx.connIdToAuthSession.erase(connId);
+                auto it = rsctx.connIdToAuthSession.find(connId);
+                if (it != rsctx.connIdToAuthSession.end()) {
+                    if (it->second.isAuthed()) PrometheusMetrics::getInstance().authenticatedConnections.dec();
+                    rsctx.connIdToAuthSession.erase(it);
+                }
 
                 tpWriter.dispatch(connId, MsgWriter{MsgWriter::CloseConn{connId}});
                 tpReqWorker.dispatch(connId, MsgReqWorker{MsgReqWorker::CloseConn{connId}});

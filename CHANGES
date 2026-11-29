@@ -1,4 +1,6 @@
 next
+  * Send an AUTH challenge on connection when restricted reads are configured,
+    so clients can authenticate before requesting events.
   * New --print-missing argument for strfry sync. This option tells sync to
     just print out the event IDs that you have and/or need, instead of actually
     trying to transfer them.

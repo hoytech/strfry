@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 import { buildEvent } from "./events.js";
-import { waitForRelay, openWebSocket, WsClient } from "./websocketClient.js";
+import { waitForRelay, openWsClient } from "./websocketClient.js";
 import ids from "./dummyIds.json" with { type: "json" };
 
 let ts = 1_700_000_000;
@@ -12,6 +12,7 @@ export function config(
   relayDb,
   relayPort = 40553,
   restrictReadToInvolvedPubkey = true,
+  { authEnabled = true, authServiceUrl = "wss://relay.test", restrictedReadKinds = "4, 1059" } = {},
 ) {
   return `
 db = "${relayDb}/"
@@ -23,9 +24,9 @@ relay {
   autoPingSeconds = 0
 
   auth {
-    enabled = true
-    serviceUrl = "wss://relay.test"
-    restrictedReadKinds = "4, 1059"
+    enabled = ${authEnabled ? "true" : "false"}
+    serviceUrl = "${authServiceUrl}"
+    restrictedReadKinds = "${restrictedReadKinds}"
     restrictReadToInvolvedPubkey = ${restrictReadToInvolvedPubkey ? "true" : "false"}
   }
 
@@ -98,8 +99,8 @@ export async function runRelaySuite({
   const wsUrl = `ws://127.0.0.1:${relayPort}`;
 
   cleanDb(relayDbPath);
-  addEvent(relayConfigPath, { kind: 1, from: 0, content: "seed-public" });
-  addEvent(relayConfigPath, {
+  const publicEvent = addEvent(relayConfigPath, { kind: 1, from: 0, content: "seed-public" });
+  const restrictedEvent = addEvent(relayConfigPath, {
     kind: 4,
     from: 0,
     tags: [["p", ids[1].pub]],
@@ -121,9 +122,8 @@ export async function runRelaySuite({
   let client;
   try {
     await waitForRelay(wsUrl);
-    const ws = await openWebSocket(wsUrl);
-    client = new WsClient(ws);
-    await tests({ wsUrl, client });
+    client = await openWsClient(wsUrl);
+    await tests({ wsUrl, client, publicEventId: publicEvent.id, restrictedEventId: restrictedEvent.id });
   } catch (e) {
     throw new Error(
       `${String(e && e.message ? e.message : e)}\n\nRelay logs:\n${relayLogs}`,
