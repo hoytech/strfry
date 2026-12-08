@@ -355,7 +355,9 @@ void RelayServer::runWebsocket(ThreadPool<MsgWebsocket>::Thread &thr) {
                 // The teardown path runs after our onDisconnection handler has
                 // already logged and deleted the Connection, so we must not
                 // dereference anything via ws in that case. Gate on ws.
-                if (!ws) return;
+                // After a close frame, queued drains also run after onDisconnection,
+                // and uWS has replaced our user data with its close timer.
+                if (!ws || ws->isShuttingDown()) return;
                 auto *conn = static_cast<Connection*>(ws->getUserData());
                 if (!conn) return;
                 conn->stats.pendingOutbound -= reinterpret_cast<uintptr_t>(data);
