@@ -1,9 +1,10 @@
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from 'ws';
 
-export async function openWebSocket(url, timeoutMs = 4_000) {
+export async function openWebSocket(url, timeoutMs = 4_000, onCreate = () => {}) {
   return await new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
+    onCreate(ws);
     const timer = setTimeout(() => {
       ws.close();
       reject(new Error("websocket open timeout"));
@@ -19,6 +20,12 @@ export async function openWebSocket(url, timeoutMs = 4_000) {
       reject(new Error("websocket connection failed"));
     });
   });
+}
+
+export async function openWsClient(url, timeoutMs = 4_000) {
+  let client;
+  await openWebSocket(url, timeoutMs, (ws) => { client = new WsClient(ws); });
+  return client;
 }
 
 export class WsClient {

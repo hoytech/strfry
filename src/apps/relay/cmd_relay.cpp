@@ -48,10 +48,6 @@ void RelayServer::run() {
         if (s != 0) throw herr("Unable to set sigmask: ", strerror(errno));
     }
 
-    tpWebsocket.init("Websocket", 1, [this](auto &thr){
-        runWebsocket(thr);
-    });
-
     tpIngester.init("Ingester", cfg().relay__numThreads__ingester, [this](auto &thr){
         runIngester(thr);
     });
@@ -70,6 +66,12 @@ void RelayServer::run() {
 
     tpNegentropy.init("Negentropy", cfg().relay__numThreads__negentropy, [this](auto &thr){
         runNegentropy(thr);
+    });
+
+    // Connections can dispatch work immediately, so start listening only after
+    // all of the worker pools are ready.
+    tpWebsocket.init("Websocket", 1, [this](auto &thr){
+        runWebsocket(thr);
     });
 
     cronThread = std::thread([this]{
