@@ -316,6 +316,48 @@ async function testCountSuccessfulWhenFilterFullyScoped({ wsUrl, client }) {
   pass("testCountSuccessFulWhenFilterFullyScoped");
 }
 
+async function testScopedReqFastPath({ wsUrl, client }) {
+  const myKey = ids[0].pub;
+  const otherKey = ids[1].pub;
+  const mine = addEvent(relayCfgPath, {
+    kind: 4, from: 0, content: "scoped-author",
+  });
+  const addressedToMe = addEvent(relayCfgPath, {
+    kind: 4, from: 1, tags: [["p", myKey]], content: "scoped-recipient",
+  });
+  const unrelated = addEvent(relayCfgPath, {
+    kind: 4, from: 1, tags: [["p", otherKey]], content: "scoped-unrelated",
+  });
+
+  async function checkReq(ws, subId, filters, expected) {
+    ws.send(["REQ", subId, ...filters]);
+    const msgs = await ws.collectUntil((m) => m[0] === "EOSE" && m[1] === subId);
+    const actual = msgs.filter((m) => m[0] === "EVENT" && m[1] === subId)
+      .map((m) => m[2].id).sort();
+    expect(JSON.stringify(actual) === JSON.stringify(expected.sort()),
+      `${subId}: unexpected event IDs ${actual}`);
+    ws.send(["CLOSE", subId]);
+  }
+
+  const authorFilter = { authors: [myKey, myKey], since: mine.created_at };
+  const recipientFilter = { "#p": [myKey] };
+  await checkReq(client, "all-scoped", [authorFilter, recipientFilter],
+    [mine.id, addressedToMe.id]);
+  await checkReq(client, "partially-scoped", [authorFilter, { ids: [unrelated.id] }],
+    [mine.id]);
+  await checkReq(client, "multiple-recipients", [{
+    ids: [addressedToMe.id, unrelated.id], "#p": [myKey, otherKey],
+  }], [addressedToMe.id]);
+
+  const anonymous = new WsClient(await openWebSocket(wsUrl));
+  try {
+    await checkReq(anonymous, "anonymous-scoped", [authorFilter, recipientFilter], []);
+  } finally {
+    await anonymous.close();
+  }
+  pass("testScopedReqFastPath");
+}
+
 function expect(cond, msg) {
   if (!cond) throw new Error(msg);
 }
@@ -351,6 +393,7 @@ async function main() {
         client,
       });
       await testCountSuccessfulWhenFilterFullyScoped({ wsUrl, client });
+      await testScopedReqFastPath({ wsUrl, client });
     },
   });
   console.log("All read restriction tests passed!");
