@@ -50,10 +50,6 @@ struct MsgWebsocket : NonCopyable {
 };
 
 struct MsgIngester : NonCopyable {
-    struct OpenConn {
-        uint64_t connId;
-    };
-
     struct ClientMessage {
         uint64_t connId;
         std::string ipAddr;
@@ -64,7 +60,7 @@ struct MsgIngester : NonCopyable {
         uint64_t connId;
     };
 
-    using Var = std::variant<OpenConn, ClientMessage, CloseConn>;
+    using Var = std::variant<ClientMessage, CloseConn>;
     Var msg;
     MsgIngester(Var &&msg_) : msg(std::move(msg_)) {}
 };

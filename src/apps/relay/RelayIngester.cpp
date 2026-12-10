@@ -1,13 +1,10 @@
 #include "RelayServer.h"
 #include "jsonParseUtils.h"
 #include "ReadRestrictor.h"
-#include <optional>
 
 
 void RelayServer::runIngester(ThreadPool<MsgIngester>::Thread &thr) {
     RelayServerCtx rsctx;
-    std::optional<uint64_t> announcementConfigVersion;
-    bool announceAuth = false;
 
     while(1) {
         auto newMsgs = thr.inbox.pop_all();
@@ -17,24 +14,7 @@ void RelayServer::runIngester(ThreadPool<MsgIngester>::Thread &thr) {
         std::vector<MsgWriter> writerMsgs;
 
         for (auto &newMsg : newMsgs) {
-            if (auto msg = std::get_if<MsgIngester::OpenConn>(&newMsg.msg)) {
-                if (!announcementConfigVersion || *announcementConfigVersion != cfg().version()) {
-                    announcementConfigVersion = cfg().version();
-                    announceAuth = false;
-                    try {
-                        flat_hash_set<uint64_t> kinds;
-                        parseCommaSeparatedKinds(cfg().relay__auth__restrictedReadKinds, kinds);
-                        announceAuth = cfg().relay__auth__enabled && !cfg().relay__auth__serviceUrl.empty() && !kinds.empty();
-                    } catch (const std::exception &e) {
-                        LW << "Unable to parse restricted read kinds for AUTH announcement: " << e.what();
-                    }
-                }
-                if (announceAuth && rsctx.connIdToAuthSession.find(msg->connId) == rsctx.connIdToAuthSession.end()) {
-                    auto challenge = rsctx.challengeGenerator.get();
-                    auto [it, inserted] = rsctx.connIdToAuthSession.emplace(msg->connId, challenge);
-                    if (inserted) sendAuthChallenge(msg->connId, it->second.challengeSv());
-                }
-            } else if (auto msg = std::get_if<MsgIngester::ClientMessage>(&newMsg.msg)) {
+            if (auto msg = std::get_if<MsgIngester::ClientMessage>(&newMsg.msg)) {
                 try {
                     if (msg->payload.starts_with('[')) {
                         auto payload = tao::json::from_string(msg->payload);
@@ -196,8 +176,10 @@ void RelayServer::ingesterProcessEvent(lmdb::txn &txn, RelayServerCtx &rsctx, ui
             const auto &as = it->second;
 
             if (!as.isAuthed()) {
-                // not authenticated
+                // A client may have ignored an earlier read challenge. Resend
+                // the same challenge so it can authenticate this publish.
                 LI << "[" << connId << "] Protected event, AUTH already requested: " << idHex;
+                sendAuthChallenge(connId, as.challengeSv());
                 sendOKResponse(connId, idHex, false, "auth-required: event marked as protected");
                 return;
             } else if (as.authed != packed.pubkey()) {
@@ -264,18 +246,22 @@ void RelayServer::ingesterProcessReq(lmdb::txn &txn, RelayServerCtx &rsctx, uint
         }
     }
 
-    if (shouldRejectReq) {
+    // Mixed filters and filters without kinds may still withhold restricted events.
+    // Announce AUTH on the request that needs it, while preserving public results.
+    if (!isAuthed && cfg().relay__auth__enabled && !cfg().relay__auth__serviceUrl.empty() &&
+        ReadRestrictor::mayMatchRestrictedKinds(filterGroup)) {
         if (!hasSession) {
             auto challenge = rsctx.challengeGenerator.get();
-            rsctx.connIdToAuthSession.emplace(connId, challenge);
+            it = rsctx.connIdToAuthSession.emplace(connId, challenge).first;
             LI << "[" << connId << "] Requesting initial AUTH";
-            sendAuthChallenge(connId, challenge);
-            sendClosedError(connId, outSubIdStr, "auth-required: requested filter requires authentication");
-        } else if (countOnly && isAuthed) {
+        }
+        sendAuthChallenge(connId, it->second.challengeSv());
+    }
+
+    if (shouldRejectReq) {
+        if (countOnly && isAuthed) {
             sendClosedError(connId, outSubIdStr, "count-failed: can only count events you are involved in");
         } else {
-            auto challenge = it->second.challengeSv();
-            sendAuthChallenge(connId, challenge);
             sendClosedError(connId, outSubIdStr, "auth-required: requested filter requires authentication");
         }
         return;

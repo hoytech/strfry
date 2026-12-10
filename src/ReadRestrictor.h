@@ -47,6 +47,19 @@ public:
         return true;
     }
 
+    static bool mayMatchRestrictedKinds(const NostrFilterGroup &fg) {
+        const auto &kinds = restrictedKinds();
+        if (kinds.empty()) return false;
+
+        for (const auto &filter : fg.filters) {
+            if (!filter.kinds) return true;
+            for (size_t i = 0; i < filter.kinds->size(); ++i) {
+                if (kinds.contains(filter.kinds->at(i))) return true;
+            }
+        }
+        return false;
+    }
+
     static bool isFilterAllowedToCount(const NostrFilterGroup &fg, Bytes32 pubkey) {
         if (restrictedKinds().empty()) return true;
 
