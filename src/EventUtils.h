@@ -11,7 +11,6 @@ inline bool isReplaceableKind(uint64_t kind) {
     return (
         kind == 0 ||
         kind == 3 ||
-        kind == 41 ||
         (kind >= 10'000 && kind < 20'000)
     );
 }
