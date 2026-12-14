@@ -5,8 +5,12 @@ OPT  ?= -O3 -g
 include golpe/rules.mk
 
 LDLIBS += -lsecp256k1 -lzstd
-ifeq ($(shell uname -s),Darwin)
+# uWebSockets takes its event loop from libuv on every platform except Linux
+# (see src/Backend.h).
+ifneq ($(shell uname -s),Linux)
 LDLIBS += -luv
+endif
+ifeq ($(shell uname -s),Darwin)
 BREW_PREFIX    := $(shell brew --prefix 2>/dev/null)
 OPENSSL_PREFIX := $(shell brew --prefix openssl 2>/dev/null)
 ifneq ($(BREW_PREFIX),)
