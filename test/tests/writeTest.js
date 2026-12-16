@@ -307,7 +307,7 @@ doTest({
 });
 
 doTest({
-  desc: "Delete a deletion",
+  desc: "Kind 5 does not delete a kind 5",
   events: [
     {
       content: "hi",
@@ -332,7 +332,41 @@ doTest({
       created_at: 5000,
     },
   ],
-  verify: [3, 2],
+  verify: [1, 2],
+});
+
+doTest({
+  desc: "Kind 5 e-tag skips kind 5 but deletes others",
+  events: [
+    {
+      content: "hi",
+      kind: 1,
+      created_at: 5000,
+    },
+    {
+      content: "other",
+      kind: 1,
+      created_at: 5001,
+    },
+    {
+      content: "blah",
+      kind: 5,
+      created_at: 6000,
+      tags: [e("EV_0")],
+    },
+    {
+      content: "blah",
+      kind: 5,
+      created_at: 7000,
+      tags: [e("EV_2"), e("EV_1")],
+    },
+    {
+      content: "hi",
+      kind: 1,
+      created_at: 5000,
+    },
+  ],
+  verify: [2, 3],
 });
 
 // ---- A-TAG TESTS ----

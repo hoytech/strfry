@@ -1,4 +1,8 @@
 next
+  * A kind 5 no longer deletes an earlier kind 5. NIP-09 says a deletion
+    request against a deletion request has no effect. Deleting the kind 5
+    also removed its deletion index, so the events it had deleted could be
+    published again.
   * New --print-missing argument for strfry sync. This option tells sync to
     just print out the event IDs that you have and/or need, instead of actually
     trying to transfer them.
