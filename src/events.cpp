@@ -366,6 +366,10 @@ void writeEvents(lmdb::txn &txn, NegentropyFilterCache &neFilterCache, std::vect
                                 });
                             }
 
+                            // NIP-09: publishing a deletion request against a deletion request has no effect.
+                            // Removing the kind 5 would drop its deletion index and let those events be stored again.
+                            if (otherPacked.kind() == 5) canDelete = false;
+
                             if (canDelete) {
                                 if (logDeletions) LI << "Deleting event (kind 5, e-tag). id=" << to_hex(tagVal);
                                 levIdsToDelete.push_back(otherEv->primaryKeyId);
