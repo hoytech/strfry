@@ -93,8 +93,11 @@ void RelayServer::runIngester(ThreadPool<MsgIngester>::Thread &thr) {
             } else if (auto msg = std::get_if<MsgIngester::CloseConn>(&newMsg.msg)) {
                 auto connId = msg->connId;
 
-                PrometheusMetrics::getInstance().authenticatedConnections.dec();
-                rsctx.connIdToAuthSession.erase(connId);
+                auto it = rsctx.connIdToAuthSession.find(connId);
+                if (it != rsctx.connIdToAuthSession.end()) {
+                    if (it->second.isAuthed()) PrometheusMetrics::getInstance().authenticatedConnections.dec();
+                    rsctx.connIdToAuthSession.erase(it);
+                }
 
                 tpWriter.dispatch(connId, MsgWriter{MsgWriter::CloseConn{connId}});
                 tpReqWorker.dispatch(connId, MsgReqWorker{MsgReqWorker::CloseConn{connId}});
@@ -173,8 +176,10 @@ void RelayServer::ingesterProcessEvent(lmdb::txn &txn, RelayServerCtx &rsctx, ui
             const auto &as = it->second;
 
             if (!as.isAuthed()) {
-                // not authenticated
+                // A client may have ignored an earlier read challenge. Resend
+                // the same challenge so it can authenticate this publish.
                 LI << "[" << connId << "] Protected event, AUTH already requested: " << idHex;
+                sendAuthChallenge(connId, as.challengeSv());
                 sendOKResponse(connId, idHex, false, "auth-required: event marked as protected");
                 return;
             } else if (as.authed != packed.pubkey()) {
@@ -241,18 +246,22 @@ void RelayServer::ingesterProcessReq(lmdb::txn &txn, RelayServerCtx &rsctx, uint
         }
     }
 
-    if (shouldRejectReq) {
+    // Mixed filters and filters without kinds may still withhold restricted events.
+    // Announce AUTH on the request that needs it, while preserving public results.
+    if (!isAuthed && cfg().relay__auth__enabled && !cfg().relay__auth__serviceUrl.empty() &&
+        ReadRestrictor::mayMatchRestrictedKinds(filterGroup)) {
         if (!hasSession) {
             auto challenge = rsctx.challengeGenerator.get();
-            rsctx.connIdToAuthSession.emplace(connId, challenge);
+            it = rsctx.connIdToAuthSession.emplace(connId, challenge).first;
             LI << "[" << connId << "] Requesting initial AUTH";
-            sendAuthChallenge(connId, challenge);
-            sendClosedError(connId, outSubIdStr, "auth-required: requested filter requires authentication");
-        } else if (countOnly && isAuthed) {
+        }
+        sendAuthChallenge(connId, it->second.challengeSv());
+    }
+
+    if (shouldRejectReq) {
+        if (countOnly && isAuthed) {
             sendClosedError(connId, outSubIdStr, "count-failed: can only count events you are involved in");
         } else {
-            auto challenge = it->second.challengeSv();
-            sendAuthChallenge(connId, challenge);
             sendClosedError(connId, outSubIdStr, "auth-required: requested filter requires authentication");
         }
         return;

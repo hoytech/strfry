@@ -1,4 +1,6 @@
 next
+  * Send an AUTH challenge when an unauthenticated client's REQ or COUNT
+    could match restricted kinds, including when a filter omits `kinds`.
   * New --print-missing argument for strfry sync. This option tells sync to
     just print out the event IDs that you have and/or need, instead of actually
     trying to transfer them.
