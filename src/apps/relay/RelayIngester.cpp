@@ -2,6 +2,13 @@
 #include "jsonParseUtils.h"
 
 
+// The JSON parser recurses once per nesting level, and a client message may open
+// one level per byte. Nothing in the protocol nests deeper than an event's tags
+// (four levels), so the depth is bounded here, well before the stack is at stake.
+template <typename Consumer>
+using BoundedNesting = tao::json::events::limit_nesting_depth<Consumer, 64>;
+
+
 void RelayServer::runIngester(ThreadPool<MsgIngester>::Thread &thr) {
     RelayServerCtx rsctx;
 
@@ -16,7 +23,7 @@ void RelayServer::runIngester(ThreadPool<MsgIngester>::Thread &thr) {
             if (auto msg = std::get_if<MsgIngester::ClientMessage>(&newMsg.msg)) {
                 try {
                     if (msg->payload.starts_with('[')) {
-                        auto payload = tao::json::from_string(msg->payload);
+                        auto payload = tao::json::from_string<BoundedNesting>(msg->payload);
 
                         if (cfg().relay__logging__dumpInAll) LI << "[" << msg->connId << "] dumpInAll: " << msg->payload; 
 
