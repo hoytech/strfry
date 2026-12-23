@@ -14,6 +14,13 @@ next
     oversized events could fill disks with log data.
   * Truncate large messages in sync error/warning logs to 512 bytes.
 
+1.1.4
+  * Fix crashing bug with deeply nested JSON (Cyril)
+
+1.1.3
+  * Revert uWebSockets fix that doesn't apply to release branch and may
+    cause be causing problems.
+
 1.1.2
   * Fix crashing bug where a negentropy subscription is created with the same
     sub ID while the existing query was still processing. (reported by etemiz)
