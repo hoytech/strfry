@@ -173,6 +173,25 @@ doTest({
 });
 
 doTest({
+  desc: "Kind 41 is kept per channel",
+  events: [
+    {
+      content: "channel a",
+      kind: 41,
+      created_at: 5000,
+      tags: [e("aa".repeat(32))],
+    },
+    {
+      content: "channel b",
+      kind: 41,
+      created_at: 5001,
+      tags: [e("bb".repeat(32))],
+    },
+  ],
+  verify: [0, 1],
+});
+
+doTest({
   desc: "Equal timestamps no replace (id >)",
   events: [
     {
