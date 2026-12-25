@@ -56,7 +56,9 @@ void cmd_stream(const std::vector<std::string> &subArgs) {
             if (origJson.get_array().size() < 2) throw herr("array too short");
 
             auto &msgType = origJson.get_array().at(0);
-            if (msgType == "EOSE") {
+            if (msgType == "AUTH") {
+                return;
+            } else if (msgType == "EOSE") {
                 return;
             } else if (msgType == "NOTICE") {
                 LW << "NOTICE message: " << tao::json::to_string(origJson);
