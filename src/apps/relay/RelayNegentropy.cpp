@@ -90,7 +90,7 @@ struct NegentropyViews {
 void RelayServer::runNegentropy(ThreadPool<MsgNegentropy>::Thread &thr) {
     QueryScheduler queries;
     NegentropyViews views;
-    flat_hash_map<uint64_t, Bytes32> connIdToAuthedPubkey;
+    flat_hash_map<uint64_t, AuthedPubkeys> connIdToAuthedPubkey;
 
     auto handleReconcile = [&](uint64_t connId, const SubId &subId, negentropy::StorageBase &storage, const std::string &msg) {
         std::string resp;
@@ -169,9 +169,9 @@ void RelayServer::runNegentropy(ThreadPool<MsgNegentropy>::Thread &thr) {
                 auto ev = lookupEventByLevId(txn, levId);
                 PackedEventView packed(ev.buf);
                 auto it = connIdToAuthedPubkey.find(sub.connId);
-                Bytes32 subscriberAuthedPubkey = it == connIdToAuthedPubkey.end() ? Bytes32() : it->second;
+                std::span<const Bytes32> authed = it == connIdToAuthedPubkey.end() ? std::span<const Bytes32>{} : it->second.span();
 
-                if (ReadRestrictor::shouldSendToSubscriber(packed, subscriberAuthedPubkey))
+                if (ReadRestrictor::shouldSendToSubscriber(packed, authed))
                 view->storageVector.insert(packed.created_at(), packed.id());
             } catch (std::exception &) {
                 // levId was deleted when query was paused
@@ -273,6 +273,7 @@ void RelayServer::runNegentropy(ThreadPool<MsgNegentropy>::Thread &thr) {
                 queries.removeSub(msg->connId, msg->subId);
                 views.removeView(msg->connId, msg->subId);
             } else if (auto msg = std::get_if<MsgNegentropy::CloseConn>(&newMsg.msg)) {
+                connIdToAuthedPubkey.erase(msg->connId);
                 queries.closeConn(msg->connId);
                 views.closeConn(msg->connId);
             }

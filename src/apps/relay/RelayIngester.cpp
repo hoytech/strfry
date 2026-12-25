@@ -184,14 +184,14 @@ void RelayServer::ingesterProcessEvent(lmdb::txn &txn, RelayServerCtx &rsctx, ui
                 LI << "[" << connId << "] Protected event, AUTH already requested: " << idHex;
                 sendOKResponse(connId, idHex, false, "auth-required: event marked as protected");
                 return;
-            } else if (as.authed != packed.pubkey()) {
-                // authenticated as someone else
+            } else if (!as.authed.contains(packed.pubkey())) {
+                // authenticated, but not as this event's author
                 sendOKResponse(connId, idHex, false, "restricted: must be published by the author");
                 return;
             }
 
             // otherwise we proceed to accept the event
-            authedPubkey = as.authed;
+            authedPubkey = Bytes32(packed.pubkey());
         }
     }
 
@@ -233,13 +233,14 @@ void RelayServer::ingesterProcessReq(lmdb::txn &txn, RelayServerCtx &rsctx, uint
 
     auto it = rsctx.connIdToAuthSession.find(connId);
     bool hasSession = it != rsctx.connIdToAuthSession.end();
-    bool isAuthed = hasSession && !it->second.authed.isNull();
+    bool isAuthed = hasSession && it->second.isAuthed();
+    std::span<const Bytes32> authedPubkeys = isAuthed ? it->second.authed.span() : std::span<const Bytes32>{};
     bool shouldRejectReq = false;
 
     if (countOnly) {
         // COUNT can't be filtered per event, so a restricted-kind filter must be
         // scoped to the client's own pubkeys via authors/#p.
-        shouldRejectReq = !ReadRestrictor::isFilterAllowedToCount(filterGroup, isAuthed ? it->second.authed : Bytes32());
+        shouldRejectReq = !ReadRestrictor::isFilterAllowedToCount(filterGroup, authedPubkeys);
     } else {
         // if the filter group contains no filter that has a kind that is not restricted,
         // that means an unauthenticated client won't be able to see anything
@@ -276,6 +277,18 @@ void RelayServer::ingesterProcessClose(lmdb::txn &txn, uint64_t connId, const ta
     tpReqWorker.dispatch(connId, MsgReqWorker{MsgReqWorker::RemoveSub{connId, SubId(jsonGetString(arr[1], "CLOSE subscription id was not a string"))}});
 }
 
+static void verifyAuthCreatedAt(PackedEventView packed) {
+    uint64_t now = hoytech::curr_time_s();
+    uint64_t ts = packed.created_at();
+    uint64_t window = AuthSession::kTimeWindowSeconds;
+
+    uint64_t earliest = now > window ? now - window : 0;
+    uint64_t latest = now + window;
+    if (latest < now) latest = MAX_U64 - 1;
+
+    if (ts < earliest || ts > latest) throw herr("created_at too far from current time");
+}
+
 static std::string normalizeRelayUrl(std::string_view url) {
     auto pos = url.find("://");
     if (pos != std::string_view::npos) url.remove_prefix(pos + 3);
@@ -290,20 +303,19 @@ void RelayServer::ingesterProcessAuth(RelayServerCtx &rsctx, uint64_t connId, co
     if (cfg().relay__auth__serviceUrl.empty()) throw herr("relay needs serviceUrl to be configured before AUTH can work");
 
     std::string packedStr, jsonStr;
-    // Note: kind 22242 is ephemeral, so parseAndVerifyEvent() also applies
-    // the stricter ephemeral recency check here.
-    parseAndVerifyEvent(eventJson, rsctx.secpCtx, true, true, packedStr, jsonStr);
+    // Kind 22242 is ephemeral. Skip the generic timestamp check, which would
+    // apply rejectEphemeralEventsOlderThanSeconds, and use NIP-42's window.
+    parseAndVerifyEvent(eventJson, rsctx.secpCtx, true, false, packedStr, jsonStr);
 
     PackedEventView packed(packedStr);
 
     if (packed.kind() != 22242) throw herr("wrong event kind, expected 22242");
+    verifyAuthCreatedAt(packed);
 
     auto it = rsctx.connIdToAuthSession.find(connId);
     if (it == rsctx.connIdToAuthSession.end()) throw herr("no auth status available for connection");
 
     auto &as = it->second;
-
-    if (as.isAuthed()) throw herr("already authenticated");
 
     bool foundChallenge = false;
     bool foundCorrectRelayUrl = false;
@@ -325,12 +337,14 @@ void RelayServer::ingesterProcessAuth(RelayServerCtx &rsctx, uint64_t connId, co
     if (!foundChallenge) throw herr("challenge string mismatch");
     if (!foundCorrectRelayUrl) throw herr("incorrect or missing relay tag, expected: " + cfg().relay__auth__serviceUrl);
 
-    // set the connection as authenticated with this pubkey
-    as.markAuthed(packed.pubkey());
-    tpReqWorker.dispatch(connId, MsgReqWorker{MsgReqWorker::SetAuth{connId, packed.pubkey()}});
-    tpReqMonitor.dispatch(connId, MsgReqMonitor{MsgReqMonitor::SetAuth{connId, packed.pubkey()}});
+    bool firstAuth = !as.isAuthed();
+    if (!as.authed.add(packed.pubkey())) throw herr("too many authenticated pubkeys");
+
+    tpReqWorker.dispatch(connId, MsgReqWorker{MsgReqWorker::SetAuth{connId, as.authed}});
+    tpReqMonitor.dispatch(connId, MsgReqMonitor{MsgReqMonitor::SetAuth{connId, as.authed}});
+    tpNegentropy.dispatch(connId, MsgNegentropy{MsgNegentropy::SetAuth{connId, as.authed}});
     PrometheusMetrics::getInstance().authSuccessTotal.inc();
-    PrometheusMetrics::getInstance().authenticatedConnections.inc();
+    if (firstAuth) PrometheusMetrics::getInstance().authenticatedConnections.inc();
 
     LI << "[" << connId << "] AUTHed as " << to_hex(packed.pubkey());
     sendOKResponse(connId, to_hex(packed.id()), true, "successfully authenticated");
@@ -359,7 +373,7 @@ void RelayServer::ingesterProcessNegentropy(lmdb::txn &txn, RelayServerCtx &rsct
         if (ReadRestrictor::isFilterGroupFullyRestricted(filter)) {
             auto it = rsctx.connIdToAuthSession.find(connId);
             bool hasSession = it != rsctx.connIdToAuthSession.end();
-            bool isAuthed = hasSession && !it->second.authed.isNull();
+            bool isAuthed = hasSession && it->second.isAuthed();
             if (!isAuthed) {
                 std::string challenge;
                 if (!hasSession) {

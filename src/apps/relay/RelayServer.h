@@ -90,7 +90,7 @@ struct MsgReqWorker : NonCopyable {
 
     struct SetAuth {
         uint64_t connId;
-        Bytes32 authed;
+        AuthedPubkeys authed;
     };
 
     struct RemoveSub {
@@ -114,7 +114,7 @@ struct MsgReqMonitor : NonCopyable {
 
     struct SetAuth {
         uint64_t connId;
-        Bytes32 authed;
+        AuthedPubkeys authed;
     };
 
     struct RemoveSub {
@@ -149,7 +149,7 @@ struct MsgNegentropy : NonCopyable {
 
     struct SetAuth {
         uint64_t connId;
-        Bytes32 authed;
+        AuthedPubkeys authed;
     };
 
     struct NegClose {
