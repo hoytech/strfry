@@ -1,5 +1,5 @@
 #include <arpa/inet.h>
-#ifdef __FreeBSD__
+#if defined(__FreeBSD__) || defined(__OpenBSD__)
 #include <sys/socket.h>
 #include <netinet/in.h>
 #endif
