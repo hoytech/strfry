@@ -37,6 +37,9 @@ jobs:
              exit 1
           fi
 
+      - name: Run C++ unit tests
+        run: make test-subid test-readrestrictor
+
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:

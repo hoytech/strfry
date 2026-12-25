@@ -36,3 +36,10 @@ test-subid: build/subid_tests
 
 build/subid_tests: test/tests/SubIdTests.cpp build/golpe.h
 	$(CXX) $(CXXFLAGS) $(INCS) $< -o $@
+
+.PHONY: test-readrestrictor
+test-readrestrictor: build/readrestrictor_tests
+	build/readrestrictor_tests
+
+build/readrestrictor_tests: test/tests/ReadRestrictorTests.cpp src/misc.o build/golpe.h
+	$(CXX) $(CXXFLAGS) $(INCS) $< src/misc.o $(LDFLAGS) $(LDLIBS) -o $@
