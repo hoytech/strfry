@@ -90,6 +90,21 @@ public:
         return true;
     }
 
+    static bool filtersGuaranteeInvolvement(const NostrFilterGroup &fg, const Bytes32 &authedPubkey) {
+        if (authedPubkey.isNull()) return false;
+
+        auto scopedToSubscriber = [&](const FilterSetBytes &keys) {
+            return keys.size() == 1 && keys.doesMatch(authedPubkey.sv());
+        };
+
+        for (const auto &f : fg.filters) {
+            if (f.authors && scopedToSubscriber(*f.authors)) continue;
+            auto p = f.tags.find('p');
+            if (p == f.tags.end() || !scopedToSubscriber(p->second)) return false;
+        }
+        return true;
+    }
+
     // Returns true if the event should be sent to the subscriber
     static bool shouldSendToSubscriber(const PackedEventView &packed, const Bytes32 &subscriberAuthedPubkey) {
         if (!restrictedKinds().contains(packed.kind())) {
