@@ -17,7 +17,7 @@ void RelayServer::runReqMonitor(ThreadPool<MsgReqMonitor>::Thread &thr) {
 
     Decompressor decomp;
     ActiveMonitors monitors;
-    flat_hash_map<uint64_t, Bytes32> connIdToAuthedPubkey;
+    flat_hash_map<uint64_t, AuthedPubkeys> connIdToAuthedPubkey;
     uint64_t currEventId = MAX_U64;
 
     while (1) {
@@ -31,13 +31,14 @@ void RelayServer::runReqMonitor(ThreadPool<MsgReqMonitor>::Thread &thr) {
         for (auto &newMsg : newMsgs) {
             if (auto msg = std::get_if<MsgReqMonitor::NewSub>(&newMsg.msg)) {
                 auto connId = msg->sub.connId;
+                AuthedPubkeys connAuthed;
                 auto it = connIdToAuthedPubkey.find(connId);
-                Bytes32 connAuthedPubkey = it == connIdToAuthedPubkey.end() ? Bytes32() : it->second;
+                if (it != connIdToAuthedPubkey.end()) connAuthed = it->second;
 
                 env.foreach_Event(txn, [&](auto &ev){
                     PackedEventView packed(ev.buf);
                     if (msg->sub.filterGroup.doesMatch(packed)) {
-                        if (ReadRestrictor::shouldSendToSubscriber(packed, connAuthedPubkey)) {
+                        if (ReadRestrictor::shouldSendToSubscriber(packed, connAuthed.span())) {
                             sendEvent(connId, msg->sub.subId, getEventJson(txn, decomp, ev.primaryKeyId));
                         }
                     }
@@ -65,8 +66,8 @@ void RelayServer::runReqMonitor(ThreadPool<MsgReqMonitor>::Thread &thr) {
                             RecipientList filteredRecipients;
                             for (const auto &recipient : recipients) {
                                 auto it = connIdToAuthedPubkey.find(recipient.connId);
-                                Bytes32 authedPubkey = it == connIdToAuthedPubkey.end() ? Bytes32() : it->second;
-                                if (ReadRestrictor::shouldSendToSubscriber(packed, authedPubkey)) {
+                                std::span<const Bytes32> authed = it == connIdToAuthedPubkey.end() ? std::span<const Bytes32>{} : it->second.span();
+                                if (ReadRestrictor::shouldSendToSubscriber(packed, authed)) {
                                     filteredRecipients.emplace_back(recipient);
                                 }
                             }

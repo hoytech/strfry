@@ -1,4 +1,8 @@
 next
+  * NIP-42 AUTH accepts up to 8 pubkeys on one connection, and checks
+    created_at against a symmetric 10 minute window instead of the 60 second
+    ephemeral-event limit. Read restrictions, COUNT scoping, and protected
+    events apply to every authenticated pubkey.
   * New --print-missing argument for strfry sync. This option tells sync to
     just print out the event IDs that you have and/or need, instead of actually
     trying to transfer them.

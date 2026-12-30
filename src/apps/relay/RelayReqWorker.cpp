@@ -6,15 +6,15 @@
 void RelayServer::runReqWorker(ThreadPool<MsgReqWorker>::Thread &thr) {
     Decompressor decomp;
     QueryScheduler queries;
-    flat_hash_map<uint64_t, Bytes32> connIdToAuthedPubkey;
+    flat_hash_map<uint64_t, AuthedPubkeys> connIdToAuthedPubkey;
 
     queries.onEvent = [&](lmdb::txn &txn, const auto &sub, uint64_t levId, std::string_view eventPayload){
         if (sub.countOnly) return;
         auto it = connIdToAuthedPubkey.find(sub.connId);
         auto ev = lookupEventByLevId(txn, levId);
         PackedEventView packed(ev.buf);
-        Bytes32 subscriberAuthedPubkey = it == connIdToAuthedPubkey.end() ? Bytes32() : it->second;
-        if (!ReadRestrictor::shouldSendToSubscriber(packed, subscriberAuthedPubkey)) {
+        std::span<const Bytes32> authed = it == connIdToAuthedPubkey.end() ? std::span<const Bytes32>{} : it->second.span();
+        if (!ReadRestrictor::shouldSendToSubscriber(packed, authed)) {
             return; 
         }
         

@@ -25,6 +25,12 @@ node "./test/tests/readRestrictTest.js" \
   && pass "./test/tests/readRestrictTest.js" \
   || fail "./test/tests/readRestrictTest.js failed"
 
+info "running NIP-42 auth tests..."
+
+node "./test/tests/authNip42Test.js" \
+  && pass "./test/tests/authNip42Test.js" \
+  || fail "./test/tests/authNip42Test.js failed"
+
 info "Seeding events..."
 
 perl "./test/utils/generate-seed-data.pl" -o - | ./strfry --config ./test/cfgs/test.conf import --no-verify

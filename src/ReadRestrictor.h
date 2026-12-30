@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <string_view>
 
 #include "PackedEvent.h"
@@ -47,10 +48,25 @@ public:
         return true;
     }
 
-    static bool isFilterAllowedToCount(const NostrFilterGroup &fg, Bytes32 pubkey) {
-        if (restrictedKinds().empty()) return true;
+    static bool containsPubkey(std::span<const Bytes32> pubkeys, std::string_view raw) {
+        for (const auto &pk : pubkeys) {
+            if (pk.sv() == raw) return true;
+        }
+        return false;
+    }
 
-        bool pubkeyIsNull = pubkey.isNull();
+    // Every pubkey named by the filter is one this connection authenticated.
+    static bool allPubkeysAuthed(const FilterSetBytes &set, std::span<const Bytes32> authed) {
+        if (set.size() == 0 || authed.empty()) return false;
+
+        for (size_t i = 0; i < set.size(); ++i) {
+            if (!containsPubkey(authed, set.at(i))) return false;
+        }
+        return true;
+    }
+
+    static bool isFilterAllowedToCount(const NostrFilterGroup &fg, std::span<const Bytes32> pubkeys) {
+        if (restrictedKinds().empty()) return true;
 
         for (const auto &f: fg.filters) {
             if (!f.kinds) continue;
@@ -63,16 +79,16 @@ public:
                 }
             }
             if (hasSomeRestrictedKind) {
-                if (pubkeyIsNull) {
+                if (pubkeys.empty()) {
                     return false;
                 }
                 if (!cfg().relay__auth__restrictReadToInvolvedPubkey) {
                     continue;
                 }
-                bool authorScoped = f.authors && allPubkeysMatch(*f.authors, pubkey);
+                bool authorScoped = f.authors && allPubkeysAuthed(*f.authors, pubkeys);
                 bool pScoped = false;
                 if (auto it = f.tags.find('p'); it != f.tags.end()) {
-                    pScoped = allPubkeysMatch(it->second, pubkey);
+                    pScoped = allPubkeysAuthed(it->second, pubkeys);
                 }
                 if (!authorScoped && !pScoped) return false;
             }
@@ -80,36 +96,26 @@ public:
         return true;
     }
 
-    static bool allPubkeysMatch(const FilterSetBytes& set, Bytes32 authed) {
-        if (set.size() == 0) return false;
-
-        for (size_t i = 0; i < set.size(); ++i) {
-            Bytes32 val(set.at(i));
-            if (val != authed) return false;
-        }
-        return true;
-    }
-
     // Returns true if the event should be sent to the subscriber
-    static bool shouldSendToSubscriber(const PackedEventView &packed, const Bytes32 &subscriberAuthedPubkey) {
+    static bool shouldSendToSubscriber(const PackedEventView &packed, std::span<const Bytes32> subscriberAuthedPubkeys) {
         if (!restrictedKinds().contains(packed.kind())) {
             return true;
         }
 
-        if (subscriberAuthedPubkey.isNull()) {
+        if (subscriberAuthedPubkeys.empty()) {
             return false;
         }
 
         if(!cfg().relay__auth__restrictReadToInvolvedPubkey) return true;
 
-        bool involved = subscriberAuthedPubkey == packed.pubkey();
+        if (containsPubkey(subscriberAuthedPubkeys, packed.pubkey())) return true;
+
+        bool involved = false;
 
         packed.foreachTag([&](char tagName, std::string_view tagVal) {
-            if (tagName == 'p' && tagVal.size() == 32) {
-                if (subscriberAuthedPubkey == Bytes32(tagVal)) {
-                    involved = true;
-                    return false;
-                }
+            if (tagName == 'p' && tagVal.size() == 32 && containsPubkey(subscriberAuthedPubkeys, tagVal)) {
+                involved = true;
+                return false;
             }
 
             return true;
