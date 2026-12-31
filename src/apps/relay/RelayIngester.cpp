@@ -64,7 +64,7 @@ void RelayServer::runIngester(ThreadPool<MsgIngester>::Thread &thr) {
                             try {
                                 ingesterProcessReq(txn, rsctx, msg->connId, arr, cmd == "COUNT", subIdStr);
                             } catch (std::exception &e) {
-                                if (subIdStr.size()) sendClosedError(msg->connId, subIdStr, std::string("bad req: ") + e.what());
+                                if (subIdStr.size()) sendClosedError(msg->connId, subIdStr, std::string("error: bad req: ") + e.what());
                                 else sendNoticeError(msg->connId, std::string("bad req: ") + e.what());
                             }
                         } else if (cmd == "CLOSE") {
@@ -256,7 +256,7 @@ void RelayServer::ingesterProcessReq(lmdb::txn &txn, RelayServerCtx &rsctx, uint
             sendAuthChallenge(connId, challenge);
             sendClosedError(connId, outSubIdStr, "auth-required: requested filter requires authentication");
         } else if (countOnly && isAuthed) {
-            sendClosedError(connId, outSubIdStr, "count-failed: can only count events you are involved in");
+            sendClosedError(connId, outSubIdStr, "restricted: can only count events you are involved in");
         } else {
             auto challenge = it->second.challengeSv();
             sendAuthChallenge(connId, challenge);
