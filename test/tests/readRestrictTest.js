@@ -307,8 +307,8 @@ async function testCountFailsWhenFilterNotFullyScopedIfInvolvedRequired({
   const msg = await client.waitFor((m) => m[1] === "failing-count");
 
   expect(
-    msg[0] === "CLOSED" && String(msg[2]).startsWith("restricted: "),
-    "COUNT must be closed with a restricted: prefix",
+    msg[0] === "CLOSED" && String(msg[2]).startsWith("count-failed: "),
+    "COUNT must be closed with a count-failed: prefix",
   );
 
   pass("testCountFailsWhenFilterNotFullyScopedIfInvolvedRequired");

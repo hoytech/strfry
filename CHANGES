@@ -14,7 +14,7 @@ next
     oversized events could fill disks with log data.
   * Truncate large messages in sync error/warning logs to 512 bytes.
   * CLOSED messages no longer start with "ERROR: ", so that clients can parse
-    the machine-readable prefix (auth-required, restricted, error).
+    the machine-readable prefix (such as auth-required).
 
 1.1.4
   * Fix crashing bug with deeply nested JSON (Cyril)
