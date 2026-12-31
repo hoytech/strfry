@@ -13,6 +13,8 @@ next
     rejection reason are logged, preventing a potential DoS vector where
     oversized events could fill disks with log data.
   * Truncate large messages in sync error/warning logs to 512 bytes.
+  * CLOSED messages no longer start with "ERROR: ", so that clients can parse
+    the machine-readable prefix (such as auth-required).
 
 1.1.4
   * Fix crashing bug with deeply nested JSON (Cyril)

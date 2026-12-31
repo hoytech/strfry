@@ -38,8 +38,8 @@ async function testRestrictedReqAndCountRequireAuth({ wsUrl, client }) {
     (m) => m[0] === "CLOSED" && m[1] === "restricted-req",
   );
   expect(
-    String(closedReq[2]).includes("auth-required"),
-    "REQ must be closed with auth-required",
+    String(closedReq[2]).startsWith("auth-required: "),
+    "REQ must be closed with an auth-required: prefix",
   );
 
   client.send(["COUNT", "restricted-count", { kinds: [4] }]);
@@ -48,10 +48,22 @@ async function testRestrictedReqAndCountRequireAuth({ wsUrl, client }) {
     (m) => m[0] === "CLOSED" && m[1] === "restricted-count",
   );
   expect(
-    String(closedCount[2]).includes("auth-required"),
-    "COUNT must be closed with auth-required",
+    String(closedCount[2]).startsWith("auth-required: "),
+    "COUNT must be closed with an auth-required: prefix",
   );
   pass("testRestrictedReqAndCountRequireAuth");
+}
+
+async function testInvalidReqClosedWithErrorPrefix({ client }) {
+  client.send(["REQ", "invalid-req", { kinds: "not-an-array" }]);
+  const closed = await client.waitFor(
+    (m) => m[0] === "CLOSED" && m[1] === "invalid-req",
+  );
+  expect(
+    String(closed[2]).startsWith("error: "),
+    "invalid REQ must be closed with an error: prefix",
+  );
+  pass("testInvalidReqClosedWithErrorPrefix");
 }
 
 async function testCountUnrestrictedAllowed({ wsUrl, client }) {
@@ -294,7 +306,10 @@ async function testCountFailsWhenFilterNotFullyScopedIfInvolvedRequired({
 
   const msg = await client.waitFor((m) => m[1] === "failing-count");
 
-  expect(String(msg[2]).includes("count-failed"));
+  expect(
+    msg[0] === "CLOSED" && String(msg[2]).startsWith("count-failed: "),
+    "COUNT must be closed with a count-failed: prefix",
+  );
 
   pass("testCountFailsWhenFilterNotFullyScopedIfInvolvedRequired");
 }
@@ -333,6 +348,7 @@ async function main() {
     relayDbPath: relayDbDir,
     tests: async ({ wsUrl, client }) => {
       await testRestrictedReqAndCountRequireAuth({ wsUrl, client });
+      await testInvalidReqClosedWithErrorPrefix({ client });
       await testCountUnrestrictedAllowed({ wsUrl, client });
       await testReqWorkerFiltersRestrictedInitialScan({ wsUrl, client });
       await testReqMonitorFiltersRestrictedLiveEvents({ wsUrl, client });
