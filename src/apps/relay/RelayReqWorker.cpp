@@ -52,9 +52,10 @@ void RelayServer::runReqWorker(ThreadPool<MsgReqWorker>::Thread &thr) {
         for (auto &newMsg : newMsgs) {
             if (auto msg = std::get_if<MsgReqWorker::NewSub>(&newMsg.msg)) {
                 auto connId = msg->sub.connId;
+                auto subIdStr = msg->sub.subId.str();
 
                 if (!queries.addSub(txn, std::move(msg->sub))) {
-                    sendNoticeError(connId, std::string("too many concurrent REQs"));
+                    sendClosedError(connId, subIdStr, "rate-limited: too many concurrent subscriptions");
                 }
 
                 queries.process(txn);

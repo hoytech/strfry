@@ -10,6 +10,10 @@ Tests should be run from the *root* of the project.
 
     node test/readRestrictTest.js
 
+## Subscription limit tests (CLOSED when maxSubsPerConnection is exceeded):
+
+    node test/tests/subLimitTest.js
+
 ## Fuzz tests
 
 Note that these tests need a well populated DB. For best coverage, use the [wellordered 500k](https://wiki.wellorder.net/wiki/nostr-datasets/) data-set:
