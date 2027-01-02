@@ -31,6 +31,7 @@ void RelayServer::runReqMonitor(ThreadPool<MsgReqMonitor>::Thread &thr) {
         for (auto &newMsg : newMsgs) {
             if (auto msg = std::get_if<MsgReqMonitor::NewSub>(&newMsg.msg)) {
                 auto connId = msg->sub.connId;
+                auto subIdStr = msg->sub.subId.str();
                 auto it = connIdToAuthedPubkey.find(connId);
                 Bytes32 connAuthedPubkey = it == connIdToAuthedPubkey.end() ? Bytes32() : it->second;
 
@@ -48,7 +49,7 @@ void RelayServer::runReqMonitor(ThreadPool<MsgReqMonitor>::Thread &thr) {
                 msg->sub.latestEventId = latestEventId;
 
                 if (!monitors.addSub(txn, std::move(msg->sub), latestEventId)) {
-                    sendNoticeError(connId, std::string("too many concurrent REQs"));
+                    sendClosedError(connId, subIdStr, "rate-limited: too many concurrent subscriptions");
                 }
             } else if (auto msg = std::get_if<MsgReqMonitor::SetAuth>(&newMsg.msg)) {
                 connIdToAuthedPubkey[msg->connId] = msg->authed;
